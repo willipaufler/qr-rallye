@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR-Rallye</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <div class="container">
+    <!-- HUD (sichtbar nach Team-Login) -->
+    <div id="hud" class="hud hidden">
+      <div>Team: <strong id="hud-team">-</strong></div>
+      <div>Punkte: <strong id="hud-points">0</strong></div>
+      <div>Stationen: <strong id="hud-progress">0/0</strong></div>
+      <div id="hud-timer-wrap" class="hidden">Zeit: <strong id="hud-timer">--:--</strong></div>
+      <button class="secondary small" onclick="logoutTeam()">Abmelden</button>
+    </div>
+
+    <!-- Header -->
+    <div class="kicker" id="rally-subtitle">QR-RALLYE</div>
+    <h1 id="rally-title">LÄDT...</h1>
+    <p class="lead" id="rally-lead">Gebt euren Team-Code ein. Er steht auf dem Kärtchen, das ihr bekommen habt.</p>
+
+    <!-- VIEW 1: Team-Login -->
+    <div id="view-login" class="card hidden">
+      <label for="team-code">Team-Code</label>
+      <input id="team-code" class="code-input" type="text" placeholder="ELCH-123" autocomplete="off" />
+      <button onclick="loginTeam()">Mitspielen</button>
+      <div id="login-msg" class="msg error hidden"></div>
+    </div>
+
+    <!-- VIEW 2: Aktive Station (per QR-Code geöffnet) -->
+    <div id="view-station" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span class="badge" id="st-category">Aufgabe</span>
+        <span style="color:var(--muted); font-size:0.85rem;" id="st-points-info">+10 Punkte</span>
+      </div>
+      <h2 id="st-title">Station</h2>
+      <p id="st-prompt"></p>
+
+      <!-- Tipp-Bereich (falls vorhanden) -->
+      <div id="hint-area" class="hidden" style="margin-bottom:14px;">
+        <button id="btn-hint" class="secondary small" onclick="unlockHint()">Tipp anzeigen</button>
+        <div id="hint-box" class="msg hint hidden"></div>
+      </div>
+
+      <!-- Eingabebereich (wird je nach Typ befüllt) -->
+      <div id="answer-area"></div>
+      <button id="btn-submit" onclick="submitAnswer()">Antwort prüfen</button>
+      <div id="st-feedback" class="msg hidden"></div>
+
+      <!-- Folge-Rätsel nach Lösung -->
+      <div id="next-hint-box" class="msg success hidden"></div>
+      <button id="btn-back-overview" class="secondary hidden" onclick="clearStationParam()">Zur Übersicht</button>
+    </div>
+
+    <!-- VIEW 3: Übersicht & Abschluss -->
+    <div id="view-overview" class="card hidden">
+      <h2 id="ov-heading">Euer Fortschritt</h2>
+      <p id="ov-text" style="color:var(--muted);"></p>
+      <div id="station-list"></div>
+    </div>
+  </div>
+
+  <script>
+    const sb = window.supabase.createClient(
+      window.RALLY_CONFIG.SUPABASE_URL,
+      window.RALLY_CONFIG.SUPABASE_ANON_KEY
+    );
+
+    const params = new URLSearchParams(window.location.search);
+    const rallySlug = params.get("g") || window.RALLY_CONFIG.DEFAULT_RALLY_SLUG;
+    let stationToken = params.get("s");
+
+    let state = {
+      rally: null,
+      stations: [],
+      team: null,
+      progressMap: {}, // station_id -> row
+      selectedChoice: null,
+      timerInterval: null,
+      timeExpired: false
+    };
+
+    async function init() {
+      // 1. Rallye laden
+      const { data: rally, error } = await sb
+        .from("rallies")
+        .select("*")
+        .eq("slug", rallySlug)
+        .eq("active", true)
+        .single();
+
+      if (error || !rally) {
+        document.getElementById("rally-title").textContent = "RALLYE NICHT GEFUNDEN";
+        document.getElementById("rally-lead").textContent = "Bitte prüft den QR-Code oder fragt eure Lehrkraft.";
+        return;
+      }
+      state.rally = rally;
+      document.getElementById("rally-subtitle").textContent = rally.subtitle || "QR-RALLYE";
+      document.getElementById("rally-title").textContent = rally.title;
+
+      // 2. Stationen laden
+      const { data: stations } = await sb
+        .from("stations")
+        .select("*")
+        .eq("rally_id", rally.id)
+        .order("sort_order", { ascending: true });
+      state.stations = stations || [];
+
+      // 3. Gespeicherten Team-Login oder ?team= prüfen
+      const urlTeam = params.get("team");
+      const savedCode = urlTeam || localStorage.getItem("rally_team_" + rally.id);
+      if (savedCode) {
+        await authenticateTeam(savedCode, true);
+      } else {
+        showLogin();
+      }
+    }
+
+    function showLogin() {
+      document.getElementById("view-login").classList.remove("hidden");
+      document.getElementById("view-station").classList.add("hidden");
+      document.getElementById("view-overview").classList.add("hidden");
+      document.getElementById("hud").classList.add("hidden");
+    }
+
+    async function loginTeam() {
+      const code = document.getElementById("team-code").value.trim().toUpperCase();
+      if (!code) return;
+      await authenticateTeam(code, false);
+    }
+
+    async function authenticateTeam(code, silent) {
+      const msg = document.getElementById("login-msg");
+      msg.classList.add("hidden");
+
+      const { data: team, error } = await sb
+        .from("teams")
+        .select("*")
+        .eq("rally_id", state.rally.id)
+        .eq("code", code)
+        .single();
+
+      if (error || !team) {
+        if (!silent) {
+          msg.textContent = "Unbekannter Team-Code. Bitte Schreibweise prüfen.";
+          msg.classList.remove("hidden");
+        }
+        showLogin();
+        return;
+      }
+
+      // Startzeit setzen beim allerersten Login (für Zeitlimit)
+      if (!team.started_at) {
+        const now = new Date().toISOString();
+        const { data: updated } = await sb
+          .from("teams")
+          .update({ started_at: now })
+          .eq("id", team.id)
+          .select()
+          .single();
+        if (updated) Object.assign(team, updated);
+      }
+
+      state.team = team;
+      localStorage.setItem("rally_team_" + state.rally.id, team.code);
+      await loadProgress();
+      startTimerIfNeeded();
+      renderApp();
+    }
+
+    function logoutTeam() {
+      if (state.rally) localStorage.removeItem("rally_team_" + state.rally.id);
+      clearInterval(state.timerInterval);
+      state.team = null;
+      showLogin();
+    }
+
+    async function loadProgress() {
+      const { data: rows } = await sb
+        .from("progress")
+        .select("*")
+        .eq("team_id", state.team.id);
+
+      state.progressMap = {};
+      (rows || []).forEach(r => { state.progressMap[r.station_id] = r; });
+      updateHud();
+    }
+
+    function updateHud() {
+      document.getElementById("hud").classList.remove("hidden");
+      document.getElementById("hud-team").textContent = state.team.code;
+
+      let totalPoints = 0;
+      let solvedCount = 0;
+      Object.values(state.progressMap).forEach(p => {
+        totalPoints += p.points_earned || 0;
+        if (p.solved) solvedCount++;
+      });
+
+      document.getElementById("hud-points").textContent = totalPoints;
+      document.getElementById("hud-progress").textContent = `${solvedCount}/${state.stations.length}`;
+    }
+
+    function startTimerIfNeeded() {
+      const limitMin = state.rally.time_limit_minutes || 0;
+      const wrap = document.getElementById("hud-timer-wrap");
+      if (limitMin <= 0) {
+        wrap.classList.add("hidden");
+        return;
+      }
+      wrap.classList.remove("hidden");
+      const endMs = new Date(state.team.started_at).getTime() + limitMin * 60 * 1000;
+
+      const tick = () => {
+        const diff = endMs - Date.now();
+        if (diff <= 0) {
+          state.timeExpired = true;
+          document.getElementById("hud-timer").textContent = "00:00 (Abgelaufen)";
+          clearInterval(state.timerInterval);
+          renderApp();
+          return;
+        }
+        const m = Math.floor(diff / 60000);
+        const s = Math.floor((diff % 60000) / 1000);
+        document.getElementById("hud-timer").textContent =
+          `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      };
+      tick();
+      state.timerInterval = setInterval(tick, 1000);
+    }
+
+    function renderApp() {
+      document.getElementById("view-login").classList.add("hidden");
+      document.getElementById("rally-lead").classList.add("hidden");
+
+      if (stationToken) {
+        const st = state.stations.find(s => s.token === stationToken);
+        if (st) {
+          renderStation(st);
+          return;
+        }
+      }
+      renderOverview();
+    }
+
+    function renderStation(st) {
+      document.getElementById("view-overview").classList.add("hidden");
+      document.getElementById("view-station").classList.remove("hidden");
+
+      const prog = state.progressMap[st.id] || { solved: false, attempts: 0, hint_used: false };
+      document.getElementById("st-category").textContent = st.category;
+      document.getElementById("st-points-info").textContent =
+        `${st.points} Pkt.` + (st.wrong_penalty > 0 ? ` (−${st.wrong_penalty} bei Fehler)` : "");
+      document.getElementById("st-title").textContent = st.title;
+      document.getElementById("st-prompt").innerHTML = st.prompt;
+
+      // Tipp-Logik (hint_cost = 0 -> kostenlos!)
+      const hintArea = document.getElementById("hint-area");
+      const btnHint = document.getElementById("btn-hint");
+      const hintBox = document.getElementById("hint-box");
+      if (st.hint_text) {
+        hintArea.classList.remove("hidden");
+        if (prog.hint_used) {
+          btnHint.classList.add("hidden");
+          hintBox.textContent = "Tipp: " + st.hint_text;
+          hintBox.classList.remove("hidden");
+        } else {
+          btnHint.classList.remove("hidden");
+          hintBox.classList.add("hidden");
+          btnHint.textContent = st.hint_cost > 0
+            ? `Tipp freischalten (−${st.hint_cost} Punkte)`
+            : "Kostenlosen Tipp anzeigen";
+        }
+      } else {
+        hintArea.classList.add("hidden");
+      }
+
+      // Eingabefeld bauen
+      const area = document.getElementById("answer-area");
+      area.innerHTML = "";
+      state.selectedChoice = null;
+
+      if (st.type === "choice") {
+        (st.options || []).forEach(opt => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "choice-btn";
+          b.textContent = opt;
+          b.onclick = () => {
+            document.querySelectorAll(".choice-btn").forEach(x => x.classList.remove("selected"));
+            b.classList.add("selected");
+            state.selectedChoice = opt;
+          };
+          area.appendChild(b);
+        });
+      } else {
+        const inp = document.createElement("input");
+        inp.id = "st-input";
+        inp.type = st.type === "pin" ? "password" : "text";
+        inp.placeholder = st.type === "number" ? "Zahl eingeben (z.B. 2,02)" :
+                          st.type === "pin" ? "Stations-PIN" : "Lösungswort eingeben";
+        area.appendChild(inp);
+      }
+
+      const btnSubmit = document.getElementById("btn-submit");
+      const fb = document.getElementById("st-feedback");
+      const nextBox = document.getElementById("next-hint-box");
+      const btnBack = document.getElementById("btn-back-overview");
+
+      fb.classList.add("hidden");
+      nextBox.classList.add("hidden");
+      btnBack.classList.add("hidden");
+
+      if (prog.solved) {
+        btnSubmit.classList.add("hidden");
+        area.classList.add("hidden");
+        fb.className = "msg success";
+        fb.textContent = `Bereits gelöst! (+${prog.points_earned} Punkte)`;
+        fb.classList.remove("hidden");
+        if (st.next_hint) {
+          nextBox.textContent = "Nächster Hinweis: " + st.next_hint;
+          nextBox.classList.remove("hidden");
+        }
+        btnBack.classList.remove("hidden");
+      } else if (state.timeExpired) {
+        btnSubmit.classList.add("hidden");
+        area.classList.add("hidden");
+        fb.className = "msg error";
+        fb.textContent = "Eure Spielzeit ist abgelaufen – es können keine Lösungen mehr eingereicht werden.";
+        fb.classList.remove("hidden");
+      } else {
+        btnSubmit.classList.remove("hidden");
+        area.classList.remove("hidden");
+      }
+    }
+
+    async function unlockHint() {
+      const st = state.stations.find(s => s.token === stationToken);
+      if (!st) return;
+      const prog = state.progressMap[st.id];
+
+      if (prog) {
+        await sb.from("progress").update({ hint_used: true }).eq("id", prog.id);
+      } else {
+        await sb.from("progress").insert({
+          team_id: state.team.id,
+          station_id: st.id,
+          hint_used: true
+        });
+      }
+      await loadProgress();
+      renderStation(st);
+    }
+
+    async function submitAnswer() {
+      const st = state.stations.find(s => s.token === stationToken);
+      if (!st || state.timeExpired) return;
+
+      let raw = st.type === "choice"
+        ? (state.selectedChoice || "")
+        : (document.getElementById("st-input")?.value || "");
+      raw = raw.trim();
+      if (!raw) return;
+
+      let isCorrect = false;
+      if (st.type === "number") {
+        const userNum = parseFloat(raw.replace(",", "."));
+        const solNum = parseFloat(String(st.solution).replace(",", "."));
+        const tol = parseFloat(st.tolerance || 0);
+        isCorrect = !isNaN(userNum) && Math.abs(userNum - solNum) <= tol;
+      } else {
+        isCorrect = raw.toLowerCase() === String(st.solution).trim().toLowerCase();
+      }
+
+      const prev = state.progressMap[st.id] || { attempts: 0, hint_used: false };
+      const newAttempts = (prev.attempts || 0) + 1;
+
+      let earned = 0;
+      if (isCorrect) {
+        const wrongCount = prev.attempts || 0;
+        const penalty = wrongCount * (st.wrong_penalty || 0);
+        const hintDeduction = prev.hint_used ? (st.hint_cost || 0) : 0;
+        earned = Math.max(1, st.points - penalty - hintDeduction);
+      }
+
+      const payload = {
+        team_id: state.team.id,
+        station_id: st.id,
+        solved: isCorrect,
+        attempts: newAttempts,
+        hint_used: prev.hint_used || false,
+        points_earned: isCorrect ? earned : 0,
+        updated_at: new Date().toISOString()
+      };
+
+      if (prev.id) {
+        await sb.from("progress").update(payload).eq("id", prev.id);
+      } else {
+        await sb.from("progress").insert(payload);
+      }
+
+      await loadProgress();
+
+      // Prüfen, ob alle Stationen erledigt sind -> finished_at setzen
+      const allSolved = state.stations.every(s => state.progressMap[s.id]?.solved);
+      if (allSolved && !state.team.finished_at) {
+        await sb.from("teams")
+          .update({ finished_at: new Date().toISOString() })
+          .eq("id", state.team.id);
+      }
+
+      const fb = document.getElementById("st-feedback");
+      if (isCorrect) {
+        renderStation(st);
+      } else {
+        fb.className = "msg error";
+        fb.textContent = st.wrong_penalty > 0
+          ? `Leider falsch (Versuch ${newAttempts}). Bei Lösung gibt es ${st.wrong_penalty} Punkte Abzug pro Fehlversuch.`
+          : `Leider falsch (Versuch ${newAttempts}). Versucht es noch einmal!`;
+        fb.classList.remove("hidden");
+      }
+    }
+
+    function clearStationParam() {
+      const url = new URL(window.location);
+      url.searchParams.delete("s");
+      window.history.replaceState({}, "", url);
+      stationToken = null;
+      renderOverview();
+    }
+
+    function renderOverview() {
+      document.getElementById("view-station").classList.add("hidden");
+      document.getElementById("view-overview").classList.remove("hidden");
+
+      const solvedCount = state.stations.filter(s => state.progressMap[s.id]?.solved).length;
+      const allDone = solvedCount === state.stations.length && state.stations.length > 0;
+
+      document.getElementById("ov-heading").textContent = allDone
+        ? "Geschafft! Alle Stationen gelöst"
+        : "Scannt einen Stations-QR-Code";
+      document.getElementById("ov-text").textContent = allDone
+        ? "Meldet euch jetzt am Zielpunkt bei der Spielleitung."
+        : "Sucht die QR-Codes auf dem Gelände und scannt sie mit der Handykamera.";
+
+      const list = document.getElementById("station-list");
+      list.innerHTML = state.stations.map(st => {
+        const p = state.progressMap[st.id];
+        const status = p?.solved
+          ? `<span class="badge ok">Gelöst (+${p.points_earned} Pkt.)</span>`
+          : `<span class="badge">Offen</span>`;
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--card-border);">
+            <div><strong>${st.title}</strong><br><small style="color:var(--muted)">${st.category}</small></div>
+            ${status}
+          </div>`;
+      }).join("");
+    }
+
+    init();
+  </script>
+</body>
+</html>

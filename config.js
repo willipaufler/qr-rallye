@@ -1,0 +1,5 @@
+window.RALLY_CONFIG = {
+  SUPABASE_URL: "https://DEIN-PROJEKT.supabase.co",
+  SUPABASE_ANON_KEY: "DEIN-PUBLIC-ANON-KEY",
+  DEFAULT_RALLY_SLUG: "demo"
+};

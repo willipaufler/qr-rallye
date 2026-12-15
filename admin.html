@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin • QR-Rallye</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <div class="container wide">
+    <div class="kicker">SPIELLEITUNG</div>
+    <h1>ADMIN-DASHBOARD</h1>
+
+    <!-- Admin Login -->
+    <div id="admin-login" class="card" style="max-width:440px;">
+      <h2>Admin-Anmeldung</h2>
+      <label>E-Mail</label>
+      <input id="adm-email" type="email" placeholder="lehrkraft@schule.de" />
+      <label style="margin-top:12px;">Passwort</label>
+      <input id="adm-pass" type="password" />
+      <button onclick="adminLogin()">Anmelden</button>
+      <div id="adm-err" class="msg error hidden"></div>
+    </div>
+
+    <!-- Admin Content -->
+    <div id="admin-panel" class="hidden">
+      <div class="hud">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span>Rallye:</span>
+          <select id="rally-select" style="width:auto; padding:8px 12px;" onchange="loadRallyDashboard()"></select>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="secondary small" onclick="loadRallyDashboard()">Aktualisieren</button>
+          <button class="secondary small" onclick="resetRallyProgress()">Spielstand zurücksetzen</button>
+          <button class="secondary small" onclick="adminLogout()">Logout</button>
+        </div>
+      </div>
+
+      <!-- Zeitlimit-Einstellung -->
+      <div class="card">
+        <h2>Spiel-Einstellungen</h2>
+        <div style="display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
+          <div style="flex:1; min-width:200px;">
+            <label>Zeitlimit in Minuten (0 = unbegrenzt)</label>
+            <input id="set-timelimit" type="number" min="0" />
+          </div>
+          <button class="small" onclick="saveRallySettings()">Speichern</button>
+        </div>
+      </div>
+
+      <!-- Live-Rangliste -->
+      <div class="card">
+        <h2>Live-Rangliste der Teams</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Team-Code</th>
+              <th>Punkte</th>
+              <th>Stationen</th>
+              <th>Status / Dauer</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-body"></tbody>
+        </table>
+      </div>
+
+      <!-- Stations-Diagnose & QR-Links -->
+      <div class="card">
+        <h2>Stations-Diagnose & QR-Links</h2>
+        <p style="color:var(--muted); font-size:0.9rem;">
+          Stationen mit durchschnittlich ≥ 2 Versuchen pro Team werden als Problemstation markiert.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Station</th>
+              <th>Gelöst</th>
+              <th>Ø Versuche</th>
+              <th>Hinweiskosten</th>
+              <th>QR-Link</th>
+            </tr>
+          </thead>
+          <tbody id="stations-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const sb = window.supabase.createClient(
+      window.RALLY_CONFIG.SUPABASE_URL,
+      window.RALLY_CONFIG.SUPABASE_ANON_KEY
+    );
+
+    let rallies = [];
+    let currentRally = null;
+
+    async function checkAuth() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) {
+        showPanel();
+      }
+    }
+
+    async function adminLogin() {
+      const email = document.getElementById("adm-email").value.trim();
+      const password = document.getElementById("adm-pass").value;
+      const errBox = document.getElementById("adm-err");
+      errBox.classList.add("hidden");
+
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        errBox.textContent = "Login fehlgeschlagen: " + error.message;
+        errBox.classList.remove("hidden");
+        return;
+      }
+      showPanel();
+    }
+
+    async function adminLogout() {
+      await sb.auth.signOut();
+      location.reload();
+    }
+
+    async function showPanel() {
+      document.getElementById("admin-login").classList.add("hidden");
+      document.getElementById("admin-panel").classList.remove("hidden");
+
+      const { data } = await sb.from("rallies").select("*").order("created_at", { ascending: false });
+      rallies = data || [];
+      const sel = document.getElementById("rally-select");
+      sel.innerHTML = rallies.map(r => `<option value="${r.id}">${r.title} (${r.slug})</option>`).join("");
+
+      if (rallies.length > 0) {
+        await loadRallyDashboard();
+        subscribeRealtime();
+      }
+    }
+
+    function subscribeRealtime() {
+      sb.channel("admin-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "progress" }, () => loadRallyDashboard())
+        .on("postgres_changes", { event: "*", schema: "public", table: "teams" }, () => loadRallyDashboard())
+        .subscribe();
+    }
+
+    async function loadRallyDashboard() {
+      const rallyId = document.getElementById("rally-select").value;
+      currentRally = rallies.find(r => r.id === rallyId);
+      if (!currentRally) return;
+
+      document.getElementById("set-timelimit").value = currentRally.time_limit_minutes || 0;
+
+      const [{ data: stations }, { data: teams }, { data: progress }] = await Promise.all([
+        sb.from("stations").select("*").eq("rally_id", rallyId).order("sort_order"),
+        sb.from("teams").select("*").eq("rally_id", rallyId),
+        sb.from("progress").select("*")
+      ]);
+
+      const stList = stations || [];
+      const teamList = teams || [];
+      const teamIds = new Set(teamList.map(t => t.id));
+      const progList = (progress || []).filter(p => teamIds.has(p.team_id));
+
+      // Rangliste berechnen
+      const ranked = teamList.map(t => {
+        const tp = progList.filter(p => p.team_id === t.id);
+        const points = tp.reduce((sum, p) => sum + (p.points_earned || 0), 0);
+        const solved = tp.filter(p => p.solved).length;
+        let durationSec = Infinity;
+        let statusHtml = `<span class="badge">Noch nicht gestartet</span>`;
+
+        if (t.started_at) {
+          const end = t.finished_at ? new Date(t.finished_at).getTime() : Date.now();
+          durationSec = Math.round((end - new Date(t.started_at).getTime()) / 1000);
+          const min = Math.floor(durationSec / 60);
+          statusHtml = t.finished_at
+            ? `<span class="badge ok">Fertig (${min} Min.)</span>`
+            : `<span class="badge">Aktiv (${min} Min.)</span>`;
+        }
+        return { ...t, points, solved, durationSec, statusHtml };
+      }).sort((a, b) => b.points - a.points || a.durationSec - b.durationSec);
+
+      document.getElementById("leaderboard-body").innerHTML = ranked.map((t, i) => `
+        <tr>
+          <td><strong>${i + 1}.</strong></td>
+          <td><code>${t.code}</code></td>
+          <td><strong>${t.points}</strong></td>
+          <td>${t.solved} / ${stList.length}</td>
+          <td>${t.statusHtml}</td>
+        </tr>
+      `).join("");
+
+      // Stations-Diagnose & QR-Links
+      const baseUrl = window.location.href.replace("admin.html", "index.html").split("?")[0];
+      document.getElementById("stations-body").innerHTML = stList.map(st => {
+        const sp = progList.filter(p => p.station_id === st.id);
+        const solvedCount = sp.filter(p => p.solved).length;
+        const totalAttempts = sp.reduce((s, p) => s + (p.attempts || 0), 0);
+        const avgAttempts = sp.length > 0 ? (totalAttempts / sp.length) : 0;
+        const problemBadge = avgAttempts >= 2
+          ? ` <span class="badge warn">Problemstation</span>`
+          : "";
+        const qrUrl = `${baseUrl}?g=${currentRally.slug}&s=${st.token}`;
+
+        return `
+          <tr>
+            <td><strong>${st.title}</strong>${problemBadge}</td>
+            <td>${solvedCount} / ${teamList.length}</td>
+            <td>${avgAttempts.toFixed(1)}</td>
+            <td>${st.hint_cost > 0 ? st.hint_cost + " Pkt." : "0 (frei)"}</td>
+            <td><a href="${qrUrl}" target="_blank" style="color:var(--accent); word-break:break-all;">${qrUrl}</a></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    async function saveRallySettings() {
+      const limit = parseInt(document.getElementById("set-timelimit").value || "0", 10);
+      await sb.from("rallies").update({ time_limit_minutes: Math.max(0, limit) }).eq("id", currentRally.id);
+      currentRally.time_limit_minutes = Math.max(0, limit);
+      alert("Gespeichert!");
+    }
+
+    async function resetRallyProgress() {
+      if (!confirm("Wirklich alle Punkte, Versuche und Startzeiten dieser Rallye zurücksetzen?")) return;
+      const { data: teams } = await sb.from("teams").select("id").eq("rally_id", currentRally.id);
+      const ids = (teams || []).map(t => t.id);
+      if (ids.length > 0) {
+        await sb.from("progress").delete().in("team_id", ids);
+        await sb.from("teams").update({ started_at: null, finished_at: null }).in("id", ids);
+      }
+      loadRallyDashboard();
+    }
+
+    checkAuth();
+  </script>
+</body>
+</html>
