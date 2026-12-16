@@ -226,12 +226,12 @@
     }
 
     async function resetRallyProgress() {
-      if (!confirm("Wirklich alle Punkte, Versuche und Startzeiten dieser Rallye zurücksetzen?")) return;
+      if (!confirm("Wirklich alle Punkte, Versuche, Teamnamen und Startzeiten dieser Rallye zurücksetzen?")) return;
       const { data: teams } = await sb.from("teams").select("id").eq("rally_id", currentRally.id);
       const ids = (teams || []).map(t => t.id);
       if (ids.length > 0) {
         await sb.from("progress").delete().in("team_id", ids);
-        await sb.from("teams").update({ started_at: null, finished_at: null }).in("id", ids);
+        await sb.from("teams").update({ name: null, started_at: null, finished_at: null }).in("id", ids);
       }
       loadRallyDashboard();
     }
