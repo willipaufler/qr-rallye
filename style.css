@@ -146,3 +146,35 @@ table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--card-border); }
 th { color: var(--muted); font-weight: 600; }
 .hidden { display: none !important; }
+
+/* für Bilder */
+.station-media {
+  margin: 14px 0 18px;
+  text-align: center;
+}
+
+.station-media img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  width: auto;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 12px;
+  background: #ffffff; /* Hilfreich bei transparenten Graphen/Schaltkreisen */
+  padding: 6px;
+  cursor: zoom-in;
+  transition: max-height 0.2s ease, transform 0.2s ease;
+}
+
+.station-media img.zoomed {
+  max-height: 80vh;
+  max-width: 100%;
+  cursor: zoom-out;
+}
+
+.station-media figcaption {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
