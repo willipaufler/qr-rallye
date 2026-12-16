@@ -187,7 +187,7 @@
       document.getElementById("leaderboard-body").innerHTML = ranked.map((t, i) => `
         <tr>
           <td><strong>${i + 1}.</strong></td>
-          <td><code>${t.code}</code></td>
+          <td>${t.name ? `<strong>${t.name}</strong> <code>(${t.code})</code>` : `<code>${t.code}</code>`}</td>
           <td><strong>${t.points}</strong></td>
           <td>${t.solved} / ${stList.length}</td>
           <td>${t.statusHtml}</td>
