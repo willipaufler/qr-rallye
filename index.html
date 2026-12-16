@@ -84,10 +84,11 @@
     const rallySlug = params.get("g") || window.RALLY_CONFIG.DEFAULT_RALLY_SLUG;
     let stationToken = params.get("s");
 
-    let state = {
+let state = {
       rally: null,
       stations: [],
       team: null,
+      pendingTeam: null,
       progressMap: {}, // station_id -> row
       selectedChoice: null,
       timerInterval: null,
@@ -130,11 +131,14 @@
       }
     }
 
-    function showLogin() {
+function showLogin(askName = false) {
       document.getElementById("view-login").classList.remove("hidden");
       document.getElementById("view-station").classList.add("hidden");
       document.getElementById("view-overview").classList.add("hidden");
       document.getElementById("hud").classList.add("hidden");
+
+      document.getElementById("login-step-code").classList.toggle("hidden", askName);
+      document.getElementById("login-step-name").classList.toggle("hidden", !askName);
     }
 
     async function loginTeam() {
@@ -159,10 +163,56 @@
           msg.textContent = "Unbekannter Team-Code. Bitte Schreibweise prüfen.";
           msg.classList.remove("hidden");
         }
-        showLogin();
+        showLogin(false);
         return;
       }
 
+      // Falls noch kein Teamname gesetzt ist -> einmalig abfragen
+      if (!team.name || !team.name.trim()) {
+        state.pendingTeam = team;
+        showLogin(true);
+        document.getElementById("team-name").focus();
+        return;
+      }
+
+      await finalizeTeamLogin(team);
+    }
+
+    async function saveTeamName() {
+      const msg = document.getElementById("login-msg");
+      msg.classList.add("hidden");
+
+      const chosenName = document.getElementById("team-name").value.trim();
+      if (chosenName.length < 2) {
+        msg.textContent = "Bitte gebt einen Teamnamen mit mindestens 2 Zeichen ein.";
+        msg.classList.remove("hidden");
+        return;
+      }
+
+      const team = state.pendingTeam;
+      if (!team) {
+        showLogin(false);
+        return;
+      }
+
+      const { data: updated, error } = await sb
+        .from("teams")
+        .update({ name: chosenName })
+        .eq("id", team.id)
+        .select()
+        .single();
+
+      if (error || !updated) {
+        msg.textContent = "Teamname konnte nicht gespeichert werden. Bitte erneut versuchen.";
+        msg.classList.remove("hidden");
+        return;
+      }
+
+      state.pendingTeam = null;
+      await finalizeTeamLogin(updated);
+    }
+
+    async function finalizeTeamLogin(team) {
       // Startzeit setzen beim allerersten Login (für Zeitlimit)
       if (!team.started_at) {
         const now = new Date().toISOString();
@@ -202,7 +252,9 @@
 
     function updateHud() {
       document.getElementById("hud").classList.remove("hidden");
-      document.getElementById("hud-team").textContent = state.team.code;
+      document.getElementById("hud-team").textContent = state.team.name
+        ? `${state.team.name} (${state.team.code})`
+        : state.team.code;
 
       let totalPoints = 0;
       let solvedCount = 0;
