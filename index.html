@@ -24,11 +24,20 @@
     <h1 id="rally-title">LÄDT...</h1>
     <p class="lead" id="rally-lead">Gebt euren Team-Code ein. Er steht auf dem Kärtchen, das ihr bekommen habt.</p>
 
-    <!-- VIEW 1: Team-Login -->
+<!-- VIEW 1: Team-Login -->
     <div id="view-login" class="card hidden">
-      <label for="team-code">Team-Code</label>
-      <input id="team-code" class="code-input" type="text" placeholder="ELCH-123" autocomplete="off" />
-      <button onclick="loginTeam()">Mitspielen</button>
+      <div id="login-step-code">
+        <label for="team-code">Team-Code</label>
+        <input id="team-code" class="code-input" type="text" placeholder="ELCH-123" autocomplete="off" />
+        <button onclick="loginTeam()">Mitspielen</button>
+      </div>
+
+      <div id="login-step-name" class="hidden">
+        <label for="team-name">Euer Teamname (einmalig festlegen)</label>
+        <input id="team-name" type="text" maxlength="24" placeholder="z. B. Die Schneefüchse" autocomplete="off" />
+        <button onclick="saveTeamName()">Teamname speichern & starten</button>
+      </div>
+
       <div id="login-msg" class="msg error hidden"></div>
     </div>
 
