@@ -50,6 +50,12 @@
       <h2 id="st-title">Station</h2>
       <p id="st-prompt"></p>
 
+      <!-- Stationsgrafik (falls image_url gesetzt) -->
+      <div id="st-media" class="station-media hidden">
+        <img id="st-image" alt="Stationsgrafik" onclick="toggleImageZoom(this)" />
+        <div class="station-media-caption">Tippe auf das Bild zum Vergrößern</div>
+      </div>
+
       <!-- Tipp-Bereich (falls vorhanden) -->
       <div id="hint-area" class="hidden" style="margin-bottom:14px;">
         <button id="btn-hint" class="secondary small" onclick="unlockHint()">Tipp anzeigen</button>
