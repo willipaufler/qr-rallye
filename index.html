@@ -326,6 +326,20 @@ function showLogin(askName = false) {
       document.getElementById("st-title").textContent = st.title;
       document.getElementById("st-prompt").innerHTML = st.prompt;
 
+      // Stationsgrafik anzeigen, falls vorhanden
+      const mediaEl = document.getElementById("st-media");
+      const imgEl = document.getElementById("st-image");
+      if (st.image_url) {
+        imgEl.src = st.image_url;
+        imgEl.alt = st.title || "Stationsgrafik";
+        imgEl.classList.remove("zoomed");
+        mediaEl.classList.remove("hidden");
+      } else {
+        imgEl.removeAttribute("src");
+        imgEl.classList.remove("zoomed");
+        mediaEl.classList.add("hidden");
+      }
+
       // Tipp-Logik (hint_cost = 0 -> kostenlos!)
       const hintArea = document.getElementById("hint-area");
       const btnHint = document.getElementById("btn-hint");
@@ -527,6 +541,10 @@ function showLogin(askName = false) {
             ${status}
           </div>`;
       }).join("");
+    }
+
+    function toggleImageZoom(imgEl) {
+      imgEl.classList.toggle("zoomed");
     }
 
     init();
