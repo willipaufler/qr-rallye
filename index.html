@@ -544,10 +544,25 @@ function showLogin(askName = false) {
     }
 
     function toggleImageZoom(imgEl) {
-      imgEl.classList.toggle("zoomed");
+      const box = document.getElementById("image-lightbox");
+      const fullImg = document.getElementById("lightbox-img");
+      if (!box || !fullImg || !imgEl.src) return;
+      fullImg.src = imgEl.src;
+      fullImg.alt = imgEl.alt || "Vergrößerte Stationsgrafik";
+      box.classList.remove("hidden");
+    }
+    
+    function closeImageLightbox() {
+      const box = document.getElementById("image-lightbox");
+      if (box) box.classList.add("hidden");
     }
 
     init();
   </script>
+
+  <div id="image-lightbox" class="lightbox hidden" onclick="closeImageLightbox()">
+  <img id="lightbox-img" alt="Vergrößerte Stationsgrafik" />
+</div>
+
 </body>
 </html>
