@@ -484,6 +484,8 @@
 
       const prev = state.progressMap[st.id] || { attempts: 0, hint_used: false };
       const newAttempts = (prev.attempts || 0) + 1;
+      const autoHintUnlocked = !isCorrect && newAttempts >= AUTO_HINT_AFTER && !!st.hint_text;
+      const isFailedOut = !isCorrect && newAttempts >= MAX_ATTEMPTS;
 
       let earned = 0;
       if (isCorrect) {
@@ -498,7 +500,7 @@
         station_id: st.id,
         solved: isCorrect,
         attempts: newAttempts,
-        hint_used: prev.hint_used || false,
+        hint_used: prev.hint_used || autoHintUnlocked,
         points_earned: isCorrect ? earned : 0,
         updated_at: new Date().toISOString()
       };
@@ -511,21 +513,30 @@
 
       await loadProgress();
 
-      const allSolved = state.stations.every(s => state.progressMap[s.id]?.solved);
-      if (allSolved && !state.team.finished_at) {
+      const allDone = state.stations.every(s => {
+        const p = state.progressMap[s.id];
+        return p?.solved || (p?.attempts || 0) >= MAX_ATTEMPTS;
+      });
+      if (allDone && !state.team.finished_at) {
         await sb.from("teams")
           .update({ finished_at: new Date().toISOString() })
           .eq("id", state.team.id);
       }
 
       const fb = document.getElementById("st-feedback");
-      if (isCorrect) {
+      if (isCorrect || isFailedOut) {
         renderStation(st);
       } else {
+        if (autoHintUnlocked && !prev.hint_used) {
+          renderStation(st);
+        }
+        const left = MAX_ATTEMPTS - newAttempts;
         fb.className = "msg error";
-        fb.textContent = st.wrong_penalty > 0
-          ? `Leider falsch (Versuch ${newAttempts}). Bei Lösung gibt es ${st.wrong_penalty} Punkte Abzug pro Fehlversuch.`
-          : `Leider falsch (Versuch ${newAttempts}). Versucht es noch einmal!`;
+        fb.textContent =
+          (st.wrong_penalty > 0
+            ? `Leider falsch (Versuch ${newAttempts}/${MAX_ATTEMPTS}, noch ${left} übrig). Abzug: ${st.wrong_penalty} Pkt. pro Fehler.`
+            : `Leider falsch (Versuch ${newAttempts}/${MAX_ATTEMPTS}, noch ${left} übrig). Versucht es noch einmal!`) +
+          (autoHintUnlocked && !prev.hint_used ? " Der Tipp wurde jetzt automatisch freigeschaltet." : "");
         fb.classList.remove("hidden");
       }
     }
