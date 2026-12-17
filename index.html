@@ -24,7 +24,7 @@
     <h1 id="rally-title">LÄDT...</h1>
     <p class="lead" id="rally-lead">Gebt euren Team-Code ein. Er steht auf dem Kärtchen, das ihr bekommen habt.</p>
 
-<!-- VIEW 1: Team-Login -->
+    <!-- VIEW 1: Team-Login -->
     <div id="view-login" class="card hidden">
       <div id="login-step-code">
         <label for="team-code">Team-Code</label>
@@ -41,7 +41,7 @@
       <div id="login-msg" class="msg error hidden"></div>
     </div>
 
-    <!-- VIEW 2: Aktive Station (per QR-Code geöffnet) -->
+    <!-- VIEW 2: Aktive Station (per QR-Code oder Code geöffnet) -->
     <div id="view-station" class="card hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <span class="badge" id="st-category">Aufgabe</span>
@@ -76,6 +76,23 @@
     <div id="view-overview" class="card hidden">
       <h2 id="ov-heading">Euer Fortschritt</h2>
       <p id="ov-text" style="color:var(--muted);"></p>
+
+      <!-- Code-Eingabe statt QR-Code -->
+      <div style="margin: 14px 0 18px; padding-top: 12px; border-top: 1px solid var(--card-border);">
+        <label for="jump-code-input">Stations-Code eingeben (statt QR-Code)</label>
+        <div style="display:flex; gap:8px; margin-top:6px;">
+          <input
+            id="jump-code-input"
+            type="text"
+            placeholder="z. B. 101"
+            autocomplete="off"
+            onkeydown="if(event.key==='Enter') openStationByCode()"
+          />
+          <button type="button" class="secondary" onclick="openStationByCode()">Öffnen</button>
+        </div>
+        <div id="jump-code-msg" class="msg error hidden" style="margin-top:8px;"></div>
+      </div>
+
       <div id="station-list"></div>
     </div>
   </div>
@@ -90,7 +107,7 @@
     const rallySlug = params.get("g") || window.RALLY_CONFIG.DEFAULT_RALLY_SLUG;
     let stationToken = params.get("s");
 
-let state = {
+    let state = {
       rally: null,
       stations: [],
       team: null,
@@ -102,7 +119,6 @@ let state = {
     };
 
     async function init() {
-      // 1. Rallye laden
       const { data: rally, error } = await sb
         .from("rallies")
         .select("*")
@@ -119,7 +135,6 @@ let state = {
       document.getElementById("rally-subtitle").textContent = rally.subtitle || "QR-RALLYE";
       document.getElementById("rally-title").textContent = rally.title;
 
-      // 2. Stationen laden
       const { data: stations } = await sb
         .from("stations")
         .select("*")
@@ -127,7 +142,6 @@ let state = {
         .order("sort_order", { ascending: true });
       state.stations = stations || [];
 
-      // 3. Gespeicherten Team-Login oder ?team= prüfen
       const urlTeam = params.get("team");
       const savedCode = urlTeam || localStorage.getItem("rally_team_" + rally.id);
       if (savedCode) {
@@ -137,7 +151,7 @@ let state = {
       }
     }
 
-function showLogin(askName = false) {
+    function showLogin(askName = false) {
       document.getElementById("view-login").classList.remove("hidden");
       document.getElementById("view-station").classList.add("hidden");
       document.getElementById("view-overview").classList.add("hidden");
@@ -173,7 +187,6 @@ function showLogin(askName = false) {
         return;
       }
 
-      // Falls noch kein Teamname gesetzt ist -> einmalig abfragen
       if (!team.name || !team.name.trim()) {
         state.pendingTeam = team;
         showLogin(true);
@@ -219,7 +232,6 @@ function showLogin(askName = false) {
     }
 
     async function finalizeTeamLogin(team) {
-      // Startzeit setzen beim allerersten Login (für Zeitlimit)
       if (!team.started_at) {
         const now = new Date().toISOString();
         const { data: updated } = await sb
@@ -315,6 +327,14 @@ function showLogin(askName = false) {
       renderOverview();
     }
 
+    function buildSolvedMessage(st, prog) {
+      const base = `Toll, richtig gelöst! (+${prog.points_earned ?? st.points} Punkte)`;
+      if (st.next_hint && st.next_hint.trim()) {
+        return `${base} Um zur nächsten Station zu gelangen, musst du ${st.next_hint.trim()} Dort findest du den Zahlen- oder QR-Code.`;
+      }
+      return `${base} Zur nächsten Station gelangst du über den dortigen Zahlen- oder QR-Code.`;
+    }
+
     function renderStation(st) {
       document.getElementById("view-overview").classList.add("hidden");
       document.getElementById("view-station").classList.remove("hidden");
@@ -326,7 +346,6 @@ function showLogin(askName = false) {
       document.getElementById("st-title").textContent = st.title;
       document.getElementById("st-prompt").innerHTML = st.prompt;
 
-      // Stationsgrafik anzeigen, falls vorhanden
       const mediaEl = document.getElementById("st-media");
       const imgEl = document.getElementById("st-image");
       if (st.image_url) {
@@ -340,7 +359,6 @@ function showLogin(askName = false) {
         mediaEl.classList.add("hidden");
       }
 
-      // Tipp-Logik (hint_cost = 0 -> kostenlos!)
       const hintArea = document.getElementById("hint-area");
       const btnHint = document.getElementById("btn-hint");
       const hintBox = document.getElementById("hint-box");
@@ -361,7 +379,6 @@ function showLogin(askName = false) {
         hintArea.classList.add("hidden");
       }
 
-      // Eingabefeld bauen
       const area = document.getElementById("answer-area");
       area.innerHTML = "";
       state.selectedChoice = null;
@@ -400,13 +417,8 @@ function showLogin(askName = false) {
       if (prog.solved) {
         btnSubmit.classList.add("hidden");
         area.classList.add("hidden");
-        fb.className = "msg success";
-        fb.textContent = `Bereits gelöst! (+${prog.points_earned} Punkte)`;
-        fb.classList.remove("hidden");
-        if (st.next_hint) {
-          nextBox.textContent = "Nächster Hinweis: " + st.next_hint;
-          nextBox.classList.remove("hidden");
-        }
+        nextBox.textContent = buildSolvedMessage(st, prog);
+        nextBox.classList.remove("hidden");
         btnBack.classList.remove("hidden");
       } else if (state.timeExpired) {
         btnSubmit.classList.add("hidden");
@@ -487,7 +499,6 @@ function showLogin(askName = false) {
 
       await loadProgress();
 
-      // Prüfen, ob alle Stationen erledigt sind -> finished_at setzen
       const allSolved = state.stations.every(s => state.progressMap[s.id]?.solved);
       if (allSolved && !state.team.finished_at) {
         await sb.from("teams")
@@ -507,6 +518,40 @@ function showLogin(askName = false) {
       }
     }
 
+    function openStationByToken(token) {
+      const st = state.stations.find(s => s.token === token);
+      if (!st) return;
+      stationToken = st.token;
+      const url = new URL(window.location);
+      url.searchParams.set("s", st.token);
+      window.history.replaceState({}, "", url);
+      renderStation(st);
+    }
+
+    function openStationByCode() {
+      const inp = document.getElementById("jump-code-input");
+      const msg = document.getElementById("jump-code-msg");
+      const raw = (inp?.value || "").trim().toLowerCase();
+
+      if (!raw) return;
+
+      const target = state.stations.find(s => {
+        const uCode = String(s.unlock_code || "").trim().toLowerCase();
+        const tok = String(s.token || "").trim().toLowerCase();
+        return (uCode && uCode === raw) || tok === raw;
+      });
+
+      if (!target) {
+        msg.textContent = "Kein passender Stations-Code gefunden. Bitte Zahl oder Code prüfen.";
+        msg.classList.remove("hidden");
+        return;
+      }
+
+      msg.classList.add("hidden");
+      inp.value = "";
+      openStationByToken(target.token);
+    }
+
     function clearStationParam() {
       const url = new URL(window.location);
       url.searchParams.delete("s");
@@ -524,45 +569,45 @@ function showLogin(askName = false) {
 
       document.getElementById("ov-heading").textContent = allDone
         ? "Geschafft! Alle Stationen gelöst"
-        : "Scannt einen Stations-QR-Code";
+        : "Scannt einen QR-Code oder gebt einen Code ein";
       document.getElementById("ov-text").textContent = allDone
-        ? "Meldet euch jetzt am Zielpunkt bei der Spielleitung."
-        : "Sucht die QR-Codes auf dem Gelände und scannt sie mit der Handykamera.";
+        ? "Meldet euch jetzt am Zielpunkt bei der Spielleitung. Bearbeitete Stationen könnt ihr unten jederzeit noch einmal öffnen."
+        : "Sucht die QR- bzw. Zahlencodes auf dem Gelände oder tippt den Code oben ein. Bearbeitete Stationen sind klickbar.";
 
       const list = document.getElementById("station-list");
       list.innerHTML = state.stations.map(st => {
         const p = state.progressMap[st.id];
-        const status = p?.solved
+        const isSolved = Boolean(p?.solved);
+        const status = isSolved
           ? `<span class="badge ok">Gelöst (+${p.points_earned} Pkt.)</span>`
           : `<span class="badge">Offen</span>`;
+
+        const rowStyle = isSolved
+          ? "display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--card-border); cursor:pointer;"
+          : "display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--card-border);";
+
+        const clickAttr = isSolved ? `onclick="openStationByToken('${st.token}')"` : "";
+        const hintSubline = isSolved
+          ? `<br><small style="color:var(--ok, #2e7d32);">Hinweis öffnen – tippen zum Anzeigen</small>`
+          : "";
+
         return `
-          <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--card-border);">
-            <div><strong>${st.title}</strong><br><small style="color:var(--muted)">${st.category}</small></div>
+          <div style="${rowStyle}" ${clickAttr}>
+            <div>
+              <strong>${st.title}</strong><br>
+              <small style="color:var(--muted)">${st.category}</small>
+              ${hintSubline}
+            </div>
             ${status}
           </div>`;
       }).join("");
     }
 
     function toggleImageZoom(imgEl) {
-      const box = document.getElementById("image-lightbox");
-      const fullImg = document.getElementById("lightbox-img");
-      if (!box || !fullImg || !imgEl.src) return;
-      fullImg.src = imgEl.src;
-      fullImg.alt = imgEl.alt || "Vergrößerte Stationsgrafik";
-      box.classList.remove("hidden");
-    }
-    
-    function closeImageLightbox() {
-      const box = document.getElementById("image-lightbox");
-      if (box) box.classList.add("hidden");
+      imgEl.classList.toggle("zoomed");
     }
 
     init();
   </script>
-
-  <div id="image-lightbox" class="lightbox hidden" onclick="closeImageLightbox()">
-  <img id="lightbox-img" alt="Vergrößerte Stationsgrafik" />
-</div>
-
 </body>
 </html>
