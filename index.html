@@ -327,43 +327,42 @@ async function init() {
     }
     
     function startTimerIfNeeded() {
-      if (timerInterval) {
-        clearInterval(timerInterval);
-        timerInterval = null;
-      }
-    
-      const limitMin = Number(state.rally?.time_limit_minutes || 0);
-      if (!limitMin) return;
-    
-      const totalSeconds = limitMin * 60;
-      const startMs = getRallyStartTime();
-    
-      // Noch nicht freigeschaltet -> Zeit läuft noch nicht
-      if (!startMs) {
-        state.timeExpired = false;
-        renderTimerDisplay(totalSeconds);
-        return;
-      }
-    
-      const tick = () => {
-        const elapsedSec = Math.floor((Date.now() - startMs) / 1000);
-        const remaining = Math.max(0, totalSeconds - elapsedSec);
-        renderTimerDisplay(remaining);
-    
-        if (remaining <= 0) {
-          state.timeExpired = true;
-          clearInterval(timerInterval);
-          timerInterval = null;
-          if (stationToken) {
-            const st = state.stations.find(s => s.token === stationToken);
-            if (st) renderStation(st);
+          if (state.timerInterval) {
+            clearInterval(state.timerInterval);
+            state.timerInterval = null;
           }
-        }
-      };
     
-      tick();
-      timerInterval = setInterval(tick, 1000);
-    }
+          const limitMin = Number(state.rally?.time_limit_minutes || 0);
+          if (!limitMin) return;
+    
+          const totalSeconds = limitMin * 60;
+          const startMs = getRallyStartTime();
+    
+          if (!startMs) {
+            state.timeExpired = false;
+            renderTimerDisplay(totalSeconds);
+            return;
+          }
+    
+          const tick = () => {
+            const elapsedSec = Math.floor((Date.now() - startMs) / 1000);
+            const remaining = Math.max(0, totalSeconds - elapsedSec);
+            renderTimerDisplay(remaining);
+    
+            if (remaining <= 0) {
+              state.timeExpired = true;
+              clearInterval(state.timerInterval);
+              state.timerInterval = null;
+              if (stationToken) {
+                const st = state.stations.find(s => s.token === stationToken);
+                if (st) renderStation(st);
+              }
+            }
+          };
+    
+          tick();
+          state.timerInterval = setInterval(tick, 1000);
+      }
 
     function renderApp() {
       document.getElementById("view-login").classList.add("hidden");
