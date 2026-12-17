@@ -318,32 +318,49 @@
       document.getElementById("hud-progress").textContent = `${solvedCount}/${state.stations.length}`;
     }
 
+    function getRallyStartTime() {
+      if (!state.rally?.started) return null;
+      const raw = state.rally.started_at || state.team?.started_at;
+      return raw ? new Date(raw).getTime() : Date.now();
+    }
+    
     function startTimerIfNeeded() {
-      const limitMin = state.rally.time_limit_minutes || 0;
-      const wrap = document.getElementById("hud-timer-wrap");
-      if (limitMin <= 0) {
-        wrap.classList.add("hidden");
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    
+      const limitMin = Number(state.rally?.time_limit_minutes || 0);
+      if (!limitMin) return;
+    
+      const totalSeconds = limitMin * 60;
+      const startMs = getRallyStartTime();
+    
+      // Noch nicht freigeschaltet -> Zeit läuft noch nicht
+      if (!startMs) {
+        state.timeExpired = false;
+        renderTimerDisplay(totalSeconds);
         return;
       }
-      wrap.classList.remove("hidden");
-      const endMs = new Date(state.team.started_at).getTime() + limitMin * 60 * 1000;
-
+    
       const tick = () => {
-        const diff = endMs - Date.now();
-        if (diff <= 0) {
+        const elapsedSec = Math.floor((Date.now() - startMs) / 1000);
+        const remaining = Math.max(0, totalSeconds - elapsedSec);
+        renderTimerDisplay(remaining);
+    
+        if (remaining <= 0) {
           state.timeExpired = true;
-          document.getElementById("hud-timer").textContent = "00:00 (Abgelaufen)";
-          clearInterval(state.timerInterval);
-          renderApp();
-          return;
+          clearInterval(timerInterval);
+          timerInterval = null;
+          if (stationToken) {
+            const st = state.stations.find(s => s.token === stationToken);
+            if (st) renderStation(st);
+          }
         }
-        const m = Math.floor(diff / 60000);
-        const s = Math.floor((diff % 60000) / 1000);
-        document.getElementById("hud-timer").textContent =
-          `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
       };
+    
       tick();
-      state.timerInterval = setInterval(tick, 1000);
+      timerInterval = setInterval(tick, 1000);
     }
 
     function renderApp() {
