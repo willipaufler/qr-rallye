@@ -263,17 +263,24 @@
         if (updated) Object.assign(team, updated);
       }
     
-      // Beim Login immer in der Übersicht starten, nicht direkt in einer Station
-      stationToken = null;
-      const url = new URL(window.location);
-      url.searchParams.delete("s");
-      window.history.replaceState({}, "", url);
-    
       state.team = team;
       localStorage.setItem("rally_team_" + state.rally.id, team.code);
       await loadProgress();
       startTimerIfNeeded();
-      renderApp();
+    
+      // Falls über einen Stations-QR-Code (?s=...) eingestiegen wurde, diese Station öffnen;
+      // sonst in der Übersicht starten.
+      const urlToken = new URLSearchParams(window.location.search).get("s");
+      if (urlToken && state.stations.some(st => st.token === urlToken)) {
+        stationToken = urlToken;
+        renderApp();
+      } else {
+        stationToken = null;
+        const cleanUrl = new URL(window.location);
+        cleanUrl.searchParams.delete("s");
+        window.history.replaceState({}, "", cleanUrl);
+        renderApp();
+      }
     }
 
     function logoutTeam() {
