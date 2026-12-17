@@ -31,7 +31,8 @@
           <span>Rallye:</span>
           <select id="rally-select" style="width:auto; padding:8px 12px;" onchange="loadRallyDashboard()"></select>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btn-toggle-start" class="small" onclick="toggleRallyStart()">Start-Hinweise freischalten</button>
           <button class="secondary small" onclick="loadRallyDashboard()">Aktualisieren</button>
           <button class="secondary small" onclick="resetRallyProgress()">Spielstand zurücksetzen</button>
           <button class="secondary small" onclick="adminLogout()">Logout</button>
@@ -125,6 +126,22 @@
       location.reload();
     }
 
+    async function toggleRallyStart() {
+      if (!currentRally) return;
+      const nextVal = !currentRally.started;
+      const { error } = await sb
+        .from("rallies")
+        .update({ started: nextVal })
+        .eq("id", currentRally.id);
+    
+      if (!error) {
+        currentRally.started = nextVal;
+        document.getElementById("btn-toggle-start").textContent = nextVal
+          ? "Start-Hinweise verbergen"
+          : "Start-Hinweise freischalten";
+      }
+    }
+    
     async function showPanel() {
       document.getElementById("admin-login").classList.add("hidden");
       document.getElementById("admin-panel").classList.remove("hidden");
