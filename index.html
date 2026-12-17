@@ -339,6 +339,14 @@
       return `${base} Zur nächsten Station gelangst du über den dortigen Zahlen- oder QR-Code.`;
     }
 
+    function buildFailedMessage(st) {
+      const base = "Schade, nach 5 Fehlversuchen wird diese Station mit 0 Punkten übersprungen.";
+      if (st.next_hint && st.next_hint.trim()) {
+        return `${base} Um zur nächsten Station zu gelangen, musst du ${st.next_hint.trim()} Dort findest du den Zahlen- oder QR-Code.`;
+      }
+      return `${base} Zur nächsten Station gelangst du über den dortigen Zahlen- oder QR-Code.`;
+    }
+    
     function renderStation(st) {
       document.getElementById("view-overview").classList.add("hidden");
       document.getElementById("view-station").classList.remove("hidden");
