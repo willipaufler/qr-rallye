@@ -282,7 +282,7 @@
       let solvedCount = 0;
       Object.values(state.progressMap).forEach(p => {
         totalPoints += p.points_earned || 0;
-        if (p.solved) solvedCount++;
+        if (p.solved || (p.attempts || 0) >= MAX_ATTEMPTS) solvedCount++;
       });
 
       document.getElementById("hud-points").textContent = totalPoints;
