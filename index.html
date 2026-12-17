@@ -604,16 +604,33 @@
     function renderOverview() {
       document.getElementById("view-station").classList.add("hidden");
       document.getElementById("view-overview").classList.remove("hidden");
-
-      const solvedCount = state.stations.filter(s => state.progressMap[s.id]?.solved).length;
-      const allDone = solvedCount === state.stations.length && state.stations.length > 0;
-
-      document.getElementById("ov-heading").textContent = allDone
-        ? "Geschafft! Alle Stationen gelöst"
-        : "Scannt einen QR-Code oder gebt einen Code ein";
-      document.getElementById("ov-text").textContent = allDone
-        ? "Meldet euch jetzt am Zielpunkt bei der Spielleitung. Bearbeitete Stationen könnt ihr unten jederzeit noch einmal öffnen."
-        : "Sucht die QR- bzw. Zahlencodes auf dem Gelände oder tippt den Code oben ein. Bearbeitete Stationen sind klickbar.";
+    
+      const doneCount = state.stations.filter(s => {
+        const p = state.progressMap[s.id];
+        return p?.solved || (p?.attempts || 0) >= MAX_ATTEMPTS;
+      }).length;
+      const allDone = doneCount === state.stations.length && state.stations.length > 0;
+    
+      if (allDone) {
+        document.getElementById("ov-heading").textContent = "Stationsarbeit beendet!";
+        document.getElementById("ov-text").textContent =
+          "Ihr habt alle Stationen abgeschlossen. Die Stationsarbeit ist damit zuende – bitte kehrt ruhig an eure Plätze zurück.";
+      } else if (doneCount === 0) {
+        if (!state.rally.started) {
+          document.getElementById("ov-heading").textContent = "Bereit – warte auf den Start";
+          document.getElementById("ov-text").textContent =
+            "Ihr seid erfolgreich angemeldet! Sobald die Lehrkraft die Rallye freischaltet, erscheint hier euer Hinweis zur ersten Station.";
+        } else {
+          document.getElementById("ov-heading").textContent = "Los geht’s!";
+          document.getElementById("ov-text").textContent = state.team.start_hint
+            ? `Eure erste Station: ${state.team.start_hint} Dort findet ihr den ersten Zahlen- oder QR-Code.`
+            : "Sucht eure erste Station und gebt den Zahlen- oder QR-Code ein.";
+        }
+      } else {
+        document.getElementById("ov-heading").textContent = "Scannt einen QR-Code oder gebt einen Code ein";
+        document.getElementById("ov-text").textContent =
+          "Sucht die nächste Station oder tippt den Code oben ein. Bearbeitete Stationen sind unten klickbar.";
+      }
 
       const list = document.getElementById("station-list");
       list.innerHTML = state.stations.map(st => {
