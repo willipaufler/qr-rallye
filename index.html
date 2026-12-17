@@ -139,6 +139,22 @@
       document.getElementById("rally-subtitle").textContent = rally.subtitle || "QR-RALLYE";
       document.getElementById("rally-title").textContent = rally.title;
 
+      sb.channel("rally-start-" + state.rally.id)
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "rallies",
+            filter: `id=eq.${state.rally.id}`
+          },
+          (payload) => {
+            state.rally.started = payload.new.started;
+            if (state.team && !stationToken) renderOverview();
+          }
+        )
+        .subscribe();
+
       const { data: stations } = await sb
         .from("stations")
         .select("*")
