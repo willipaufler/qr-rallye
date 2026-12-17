@@ -107,7 +107,7 @@
     const rallySlug = params.get("g") || window.RALLY_CONFIG.DEFAULT_RALLY_SLUG;
     let stationToken = params.get("s");
 
-    //Begrenzung der Versuche bei jeder Aufgabe
+    // Begrenzung der Versuche bei jeder Aufgabe
     const AUTO_HINT_AFTER = 3;
     const MAX_ATTEMPTS = 5;
 
@@ -122,7 +122,7 @@
       timeExpired: false
     };
 
-async function init() {
+    async function init() {
       const { data: rally, error } = await sb
         .from("rallies")
         .select("*")
@@ -139,7 +139,7 @@ async function init() {
       document.getElementById("rally-subtitle").textContent = rally.subtitle || "QR-RALLYE";
       document.getElementById("rally-title").textContent = rally.title;
 
-      sb.channel("rally-start-" + state.rally.id)
+      sb.channel("rally-live-" + state.rally.id)
         .on(
           "postgres_changes",
           {
@@ -151,8 +151,45 @@ async function init() {
           (payload) => {
             state.rally.started = payload.new.started;
             state.rally.started_at = payload.new.started_at;
+            state.rally.time_limit_minutes = payload.new.time_limit_minutes;
             startTimerIfNeeded();
             if (state.team && !stationToken) renderOverview();
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "progress"
+          },
+          async (payload) => {
+            if (!state.team) return;
+            const rowTeamId = payload.new?.team_id || payload.old?.team_id;
+            if (rowTeamId && rowTeamId !== state.team.id) return;
+            await loadProgress();
+            if (!stationToken) {
+              renderOverview();
+            } else {
+              const st = state.stations.find(s => s.token === stationToken);
+              if (st) renderStation(st);
+            }
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "teams",
+            filter: `id=eq.${state.team?.id || "00000000-0000-0000-0000-000000000000"}`
+          },
+          (payload) => {
+            if (!state.team) return;
+            Object.assign(state.team, payload.new);
+            updateHud();
+            startTimerIfNeeded();
+            if (!stationToken) renderOverview();
           }
         )
         .subscribe();
@@ -264,12 +301,12 @@ async function init() {
           .single();
         if (updated) Object.assign(team, updated);
       }
-    
+
       state.team = team;
       localStorage.setItem("rally_team_" + state.rally.id, team.code);
       await loadProgress();
       startTimerIfNeeded();
-    
+
       // Falls über einen Stations-QR-Code (?s=...) eingestiegen wurde, diese Station öffnen;
       // sonst in der Übersicht starten.
       const urlToken = new URLSearchParams(window.location.search).get("s");
@@ -287,12 +324,16 @@ async function init() {
 
     function logoutTeam() {
       if (state.rally) localStorage.removeItem("rally_team_" + state.rally.id);
-      clearInterval(state.timerInterval);
+      if (state.timerInterval) {
+        clearInterval(state.timerInterval);
+        state.timerInterval = null;
+      }
       state.team = null;
       showLogin();
     }
 
     async function loadProgress() {
+      if (!state.team) return;
       const { data: rows } = await sb
         .from("progress")
         .select("*")
@@ -304,6 +345,7 @@ async function init() {
     }
 
     function updateHud() {
+      if (!state.team) return;
       document.getElementById("hud").classList.remove("hidden");
       document.getElementById("hud-team").textContent = state.team.name
         ? `${state.team.name} (${state.team.code})`
@@ -320,49 +362,68 @@ async function init() {
       document.getElementById("hud-progress").textContent = `${solvedCount}/${state.stations.length}`;
     }
 
+    function formatSeconds(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    function renderTimerDisplay(remainingSec) {
+      const wrap = document.getElementById("hud-timer-wrap");
+      const el = document.getElementById("hud-timer");
+      if (!wrap || !el) return;
+      wrap.classList.remove("hidden");
+      el.textContent = formatSeconds(Math.max(0, remainingSec));
+    }
+
     function getRallyStartTime() {
       if (!state.rally?.started) return null;
       const raw = state.rally.started_at || state.team?.started_at;
       return raw ? new Date(raw).getTime() : Date.now();
     }
-    
+
     function startTimerIfNeeded() {
-          if (state.timerInterval) {
-            clearInterval(state.timerInterval);
-            state.timerInterval = null;
-          }
-    
-          const limitMin = Number(state.rally?.time_limit_minutes || 0);
-          if (!limitMin) return;
-    
-          const totalSeconds = limitMin * 60;
-          const startMs = getRallyStartTime();
-    
-          if (!startMs) {
-            state.timeExpired = false;
-            renderTimerDisplay(totalSeconds);
-            return;
-          }
-    
-          const tick = () => {
-            const elapsedSec = Math.floor((Date.now() - startMs) / 1000);
-            const remaining = Math.max(0, totalSeconds - elapsedSec);
-            renderTimerDisplay(remaining);
-    
-            if (remaining <= 0) {
-              state.timeExpired = true;
-              clearInterval(state.timerInterval);
-              state.timerInterval = null;
-              if (stationToken) {
-                const st = state.stations.find(s => s.token === stationToken);
-                if (st) renderStation(st);
-              }
-            }
-          };
-    
-          tick();
-          state.timerInterval = setInterval(tick, 1000);
+      if (state.timerInterval) {
+        clearInterval(state.timerInterval);
+        state.timerInterval = null;
       }
+
+      const limitMin = Number(state.rally?.time_limit_minutes || 0);
+      const wrap = document.getElementById("hud-timer-wrap");
+      if (!limitMin) {
+        if (wrap) wrap.classList.add("hidden");
+        state.timeExpired = false;
+        return;
+      }
+
+      const totalSeconds = limitMin * 60;
+      const startMs = getRallyStartTime();
+
+      if (!startMs) {
+        state.timeExpired = false;
+        renderTimerDisplay(totalSeconds);
+        return;
+      }
+
+      const tick = () => {
+        const elapsedSec = Math.floor((Date.now() - startMs) / 1000);
+        const remaining = Math.max(0, totalSeconds - elapsedSec);
+        renderTimerDisplay(remaining);
+
+        if (remaining <= 0) {
+          state.timeExpired = true;
+          clearInterval(state.timerInterval);
+          state.timerInterval = null;
+          if (stationToken) {
+            const st = state.stations.find(s => s.token === stationToken);
+            if (st) renderStation(st);
+          }
+        }
+      };
+
+      tick();
+      state.timerInterval = setInterval(tick, 1000);
+    }
 
     function renderApp() {
       document.getElementById("view-login").classList.add("hidden");
@@ -390,18 +451,18 @@ async function init() {
     function buildFailedMessage(st) {
       const base = "Schade, nach 5 Fehlversuchen wird diese Station mit 0 Punkten übersprungen.";
       let hint = (st.next_hint || "").trim();
-    
+
       // Falls ein Lob am Anfang des next_hint steht, beim Scheitern entfernen
       hint = hint
         .replace(/^(gut gerechnet!|sauber!|toll gemacht!|super!|perfekt!)\s*/i, "")
         .trim();
-    
+
       if (hint) {
         return `${base} Weiter geht es zur nächsten Station: ${hint} Dort findest du den Zahlen- oder QR-Code.`;
       }
       return `${base} Zur nächsten Station gelangst du über den dortigen Zahlen- oder QR-Code.`;
     }
-    
+
     function renderStation(st) {
       document.getElementById("view-overview").classList.add("hidden");
       document.getElementById("view-station").classList.remove("hidden");
@@ -651,13 +712,13 @@ async function init() {
     function renderOverview() {
       document.getElementById("view-station").classList.add("hidden");
       document.getElementById("view-overview").classList.remove("hidden");
-    
+
       const doneCount = state.stations.filter(s => {
         const p = state.progressMap[s.id];
         return p?.solved || (p?.attempts || 0) >= MAX_ATTEMPTS;
       }).length;
       const allDone = doneCount === state.stations.length && state.stations.length > 0;
-    
+
       if (allDone) {
         document.getElementById("ov-heading").textContent = "Stationsarbeit beendet!";
         document.getElementById("ov-text").textContent =
@@ -685,17 +746,17 @@ async function init() {
         const isSolved = Boolean(p?.solved);
         const isFailedOut = !isSolved && (p?.attempts || 0) >= MAX_ATTEMPTS;
         const isDone = isSolved || isFailedOut;
-        
+
         const status = isSolved
           ? `<span class="badge ok">Gelöst (+${p.points_earned} Pkt.)</span>`
           : isFailedOut
             ? `<span class="badge">Übersprungen (0 Pkt.)</span>`
             : `<span class="badge">Offen</span>`;
-        
+
         const rowStyle = isDone
           ? "display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--card-border); cursor:pointer;"
           : "display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--card-border);";
-        
+
         const clickAttr = isDone ? `onclick="openStationByToken('${st.token}')"` : "";
         const hintSubline = isDone
           ? `<br><small style="color:var(--ok, #2e7d32);">Hinweis öffnen – tippen zum Anzeigen</small>`
