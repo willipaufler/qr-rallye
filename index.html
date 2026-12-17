@@ -333,16 +333,24 @@
 
     function buildSolvedMessage(st, prog) {
       const base = `Toll, richtig gelöst! (+${prog.points_earned ?? st.points} Punkte)`;
-      if (st.next_hint && st.next_hint.trim()) {
-        return `${base} Um zur nächsten Station zu gelangen, musst du ${st.next_hint.trim()} Dort findest du den Zahlen- oder QR-Code.`;
+      const hint = (st.next_hint || "").trim();
+      if (hint) {
+        return `${base} Nächster Schritt: ${hint} Dort findest du den Zahlen- oder QR-Code.`;
       }
       return `${base} Zur nächsten Station gelangst du über den dortigen Zahlen- oder QR-Code.`;
     }
 
     function buildFailedMessage(st) {
       const base = "Schade, nach 5 Fehlversuchen wird diese Station mit 0 Punkten übersprungen.";
-      if (st.next_hint && st.next_hint.trim()) {
-        return `${base} Um zur nächsten Station zu gelangen, musst du ${st.next_hint.trim()} Dort findest du den Zahlen- oder QR-Code.`;
+      let hint = (st.next_hint || "").trim();
+    
+      // Falls ein Lob am Anfang des next_hint steht, beim Scheitern entfernen
+      hint = hint
+        .replace(/^(gut gerechnet!|sauber!|toll gemacht!|super!|perfekt!)\s*/i, "")
+        .trim();
+    
+      if (hint) {
+        return `${base} Weiter geht es zur nächsten Station: ${hint} Dort findest du den Zahlen- oder QR-Code.`;
       }
       return `${base} Zur nächsten Station gelangst du über den dortigen Zahlen- oder QR-Code.`;
     }
