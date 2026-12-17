@@ -426,10 +426,20 @@
       nextBox.classList.add("hidden");
       btnBack.classList.add("hidden");
 
+      const isFailedOut = !prog.solved && (prog.attempts || 0) >= MAX_ATTEMPTS;
+
       if (prog.solved) {
         btnSubmit.classList.add("hidden");
         area.classList.add("hidden");
+        nextBox.className = "msg success";
         nextBox.textContent = buildSolvedMessage(st, prog);
+        nextBox.classList.remove("hidden");
+        btnBack.classList.remove("hidden");
+      } else if (isFailedOut) {
+        btnSubmit.classList.add("hidden");
+        area.classList.add("hidden");
+        nextBox.className = "msg error";
+        nextBox.textContent = buildFailedMessage(st);
         nextBox.classList.remove("hidden");
         btnBack.classList.remove("hidden");
       } else if (state.timeExpired) {
