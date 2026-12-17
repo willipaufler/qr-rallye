@@ -122,7 +122,7 @@
       timeExpired: false
     };
 
-    async function init() {
+async function init() {
       const { data: rally, error } = await sb
         .from("rallies")
         .select("*")
@@ -150,6 +150,8 @@
           },
           (payload) => {
             state.rally.started = payload.new.started;
+            state.rally.started_at = payload.new.started_at;
+            startTimerIfNeeded();
             if (state.team && !stationToken) renderOverview();
           }
         )
