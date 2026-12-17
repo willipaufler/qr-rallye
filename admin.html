@@ -167,6 +167,13 @@
     async function loadRallyDashboard() {
       const rallyId = document.getElementById("rally-select").value;
       currentRally = rallies.find(r => r.id === rallyId);
+      const btnStart = document.getElementById("btn-toggle-start");
+      if (btnStart && currentRally) {
+        btnStart.textContent = currentRally.started
+          ? "Start-Hinweise verbergen"
+          : "Start-Hinweise freischalten";
+      }    
+      
       if (!currentRally) return;
 
       document.getElementById("set-timelimit").value = currentRally.time_limit_minutes || 0;
