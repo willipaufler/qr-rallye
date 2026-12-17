@@ -611,16 +611,21 @@
       list.innerHTML = state.stations.map(st => {
         const p = state.progressMap[st.id];
         const isSolved = Boolean(p?.solved);
+        const isFailedOut = !isSolved && (p?.attempts || 0) >= MAX_ATTEMPTS;
+        const isDone = isSolved || isFailedOut;
+        
         const status = isSolved
           ? `<span class="badge ok">Gelöst (+${p.points_earned} Pkt.)</span>`
-          : `<span class="badge">Offen</span>`;
-
-        const rowStyle = isSolved
+          : isFailedOut
+            ? `<span class="badge">Übersprungen (0 Pkt.)</span>`
+            : `<span class="badge">Offen</span>`;
+        
+        const rowStyle = isDone
           ? "display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--card-border); cursor:pointer;"
           : "display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--card-border);";
-
-        const clickAttr = isSolved ? `onclick="openStationByToken('${st.token}')"` : "";
-        const hintSubline = isSolved
+        
+        const clickAttr = isDone ? `onclick="openStationByToken('${st.token}')"` : "";
+        const hintSubline = isDone
           ? `<br><small style="color:var(--ok, #2e7d32);">Hinweis öffnen – tippen zum Anzeigen</small>`
           : "";
 
