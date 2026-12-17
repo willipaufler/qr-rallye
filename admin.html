@@ -126,21 +126,36 @@
       location.reload();
     }
 
-    async function toggleRallyStart() {
-      if (!currentRally) return;
-      const nextVal = !currentRally.started;
-      const { error } = await sb
-        .from("rallies")
-        .update({ started: nextVal })
-        .eq("id", currentRally.id);
-    
-      if (!error) {
-        currentRally.started = nextVal;
-        document.getElementById("btn-toggle-start").textContent = nextVal
-          ? "Start-Hinweise verbergen"
-          : "Start-Hinweise freischalten";
-      }
+async function toggleRallyStart() {
+  if (!currentRally) return;
+  const nextVal = !currentRally.started;
+  const nextStartedAt = nextVal ? new Date().toISOString() : null;
+
+  const { error } = await sb
+    .from("rallies")
+    .update({
+      started: nextVal,
+      started_at: nextStartedAt
+    })
+    .eq("id", currentRally.id);
+
+  if (!error) {
+    currentRally.started = nextVal;
+    currentRally.started_at = nextStartedAt;
+
+    // Optional: falls Teams eigene started_at-Werte haben, beim erneuten Start zurücksetzen
+    if (nextVal) {
+      await sb
+        .from("teams")
+        .update({ started_at: null })
+        .eq("rally_id", currentRally.id);
     }
+
+    document.getElementById("btn-toggle-start").textContent = nextVal
+      ? "Start-Hinweise verbergen"
+      : "Start-Hinweise freischalten";
+  }
+}
     
     async function showPanel() {
       document.getElementById("admin-login").classList.add("hidden");
