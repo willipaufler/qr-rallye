@@ -439,8 +439,18 @@
       renderOverview();
     }
 
+    function isAllStationsDone() {
+      return state.stations.length > 0 && state.stations.every(s => {
+        const p = state.progressMap[s.id];
+        return p?.solved || (p?.attempts || 0) >= MAX_ATTEMPTS;
+      });
+    }
+
     function buildSolvedMessage(st, prog) {
       const base = `Toll, richtig gelöst! (+${prog.points_earned ?? st.points} Punkte)`;
+      if (isAllStationsDone()) {
+        return `${base} Das war eure letzte Station – ihr habt alle Aufgaben abgeschlossen! Bitte kehrt ruhig an eure Plätze zurück.`;
+      }
       const hint = (st.next_hint || "").trim();
       if (hint) {
         return `${base} Nächster Schritt: ${hint} Dort findest du den Zahlen- oder QR-Code.`;
@@ -450,6 +460,9 @@
 
     function buildFailedMessage(st) {
       const base = "Schade, nach 5 Fehlversuchen wird diese Station mit 0 Punkten übersprungen.";
+      if (isAllStationsDone()) {
+        return `${base} Das war eure letzte Station – ihr habt alle Aufgaben abgeschlossen! Bitte kehrt ruhig an eure Plätze zurück.`;
+      }
       let hint = (st.next_hint || "").trim();
 
       // Falls ein Lob am Anfang des next_hint steht, beim Scheitern entfernen
